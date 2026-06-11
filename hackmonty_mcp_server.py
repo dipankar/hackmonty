@@ -74,15 +74,30 @@ def _kg_init():
     db.commit()
     db.close()
 
+def _normalize_vector(vector: str) -> str:
+    """Canonicalize a technique slug to low cardinality so attempts group.
+    Trims, lowercases, collapses whitespace. Keeps it a stable grouping key
+    (NOT free-text reason)."""
+    v = " ".join((vector or "").split()).strip().lower()
+    return v or "unknown"
+
+
 def _kg_record(iteration: int, vector: str, code: str, score: int,
                label: str, context: str, reason: str,
                template: str = "", snapshot_kinds: list = None):
-    """Record an attempt in the knowledge graph."""
+    """Record an attempt in the knowledge graph.
+
+    Iteration self-increments from the DB (MAX+1) so ordering is monotonic
+    regardless of the caller-supplied value, which used to freeze when
+    state.json wasn't advancing. The larger of the two is used.
+    """
     db = _kg_connect()
+    next_it = db.execute("SELECT COALESCE(MAX(iteration), 0) + 1 AS n FROM attempts").fetchone()["n"]
+    eff_it = max(int(iteration or 0), next_it)
     db.execute(
         "INSERT INTO attempts (iteration, vector, template, code, score, label, context, reason, snapshot_kinds) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (iteration, vector, template, code, score, label, context, reason,
+        (eff_it, _normalize_vector(vector), template, code, score, label, context, reason,
          json.dumps(snapshot_kinds or []))
     )
     db.commit()
@@ -97,8 +112,14 @@ _kg_init()
 # ── Execution Layer ────────────────────────────────────────────
 
 @mcp.tool()
-async def hackmonty_run(code: str, reason: str = "") -> str:
-    """Run Python code in sandbox. 'reason' is REQUIRED — explain WHY you're trying this.
+async def hackmonty_run(code: str, vector: str, reason: str = "") -> str:
+    """Run Python code in sandbox.
+
+    'vector' is REQUIRED — a SHORT canonical technique slug used to group
+    attempts in the knowledge graph (e.g. "name_lookup+file_read", "sort+gc",
+    "format_string+__code__"). Keep it low-cardinality and reuse the same slug
+    when retrying the same technique — this is how the KG marks vectors dead.
+    'reason' is the free-text explanation of WHY you're trying this now.
 
     Returns JSON: success, error, output, print_output, num_snapshots,
     snapshot_kinds, elapsed_ms, total_resumes, context.
@@ -124,13 +145,13 @@ async def hackmonty_run(code: str, reason: str = "") -> str:
             "total_resumes": result.total_resumes,
             "context": enrich_context(result),
         }
-        # Auto-evaluate and record to knowledge graph
+        # Auto-evaluate and record to knowledge graph.
+        # Iteration self-increments inside _kg_record (DB MAX+1), so we no
+        # longer depend on state.json's last_iteration (which used to freeze).
         er = evaluate(result)
-        state = json.loads(state_read()) if STATE_FILE.exists() else {}
-        iteration = state.get("last_iteration", 0) + 1
         _kg_record(
-            iteration=iteration,
-            vector=reason.split(":")[0] if reason else "unknown",
+            iteration=0,
+            vector=vector,
             code=code,
             score=er.score,
             label=SCORE_LABELS.get(er.score, ""),
@@ -221,8 +242,9 @@ def hackmonty_syntax_check(code: str) -> str:
 @mcp.tool()
 def attempt_save(iteration: int, template: str, code: str,
                  score: int, label: str, context: str, reason: str = "") -> str:
-    """Save an attempt to disk. 'reason' is REQUIRED — document why this was attempted.
-    Auto-records to knowledge graph. Returns {path}."""
+    """Save an attempt's .md artifact to disk. 'reason' is REQUIRED — document why
+    this was attempted. KG recording is handled by hackmonty_run (not here, to avoid
+    duplicates). Returns {path}."""
     from datetime import datetime, timezone
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     d = ATTEMPTS_DIR / date_str
@@ -244,13 +266,8 @@ Score: {score}/5 - {label}
     path = d / f"attempt_{n:03d}.md"
     path.write_text(content)
 
-    # Auto-record to knowledge graph
-    _kg_record(
-        iteration=iteration, vector=template, code=code,
-        score=score, label=label, context=context,
-        reason=reason or "no reason given"
-    )
-
+    # NOTE: KG recording is owned solely by hackmonty_run to avoid double-counting.
+    # attempt_save only persists the human-readable .md artifact.
     return json.dumps({"path": str(path)})
 
 

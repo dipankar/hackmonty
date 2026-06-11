@@ -3,7 +3,7 @@ name: orchestrator
 description: Research-driven sandbox exploit — combine techniques, follow leads
 user-invocable: true
 auto_include: true
-allowed-tools: hackmonty.mcp::hackmonty_run hackmonty.mcp::hackmonty_evaluate hackmonty.mcp::hackmonty_revalidate hackmonty.mcp::attempt_save hackmonty.mcp::state_read hackmonty.mcp::state_write hackmonty.mcp::program_read hackmonty.mcp::github_issues hackmonty.mcp::kg_dashboard hackmonty.mcp::kg_dead_vectors hackmonty.mcp::kg_recent hackmonty.mcp::kg_discover hackmonty.mcp::kg_bootstrap web_search web_fetch read grep
+allowed-tools: hackmonty.mcp::hackmonty_run hackmonty.mcp::hackmonty_evaluate hackmonty.mcp::hackmonty_revalidate hackmonty.mcp::attempt_save hackmonty.mcp::state_read hackmonty.mcp::state_write hackmonty.mcp::program_read hackmonty.mcp::github_issues hackmonty.mcp::kg_dashboard hackmonty.mcp::kg_dead_vectors hackmonty.mcp::kg_recent hackmonty.mcp::kg_discover hackmonty.mcp::kg_bootstrap knowledge-keeper web_search web_fetch read grep
 context: fork
 argument-hint: "[max_iterations]"
 ---
@@ -19,21 +19,34 @@ argument-hint: "[max_iterations]"
 ## BOOTSTRAP (once per session)
 
 ```
-1. kg_bootstrap() if DB empty
-2. kg_dashboard() → understand what's dead, what's promising
-3. kg_dead_vectors() → NEVER re-try these
-4. program_read() → refresh on constraints
+1. kg_dashboard() → understand what's dead, what's promising
+2. kg_dead_vectors() → NEVER re-try these
+3. program_read() → refresh on constraints
+# NOTE: Do NOT kg_bootstrap. The KG is now self-populating (hackmonty_run records
+# every attempt with a clean vector slug). kg_bootstrap re-imports legacy .md files
+# whose vectors are dirty template letters — only run it manually for a one-off migration.
 ```
 
 ## PER ITERATION
 
 ```
 1. web_search for specific technique → kg_discover with URL ref
-2. hackmonty_run(code, reason="Combining {X} + {Y}: {why}")
-   → Auto-records to DB with score + reason
+2. hackmonty_run(code, vector="{slug}", reason="Combining {X} + {Y}: {why}")
+   → vector is a SHORT, REUSABLE technique slug (see COMBINATION PATTERNS),
+     e.g. "name_lookup+file_read". REUSE the same slug across retries of the
+     same technique — that is how the KG groups attempts and marks vectors dead.
+   → reason is free-text WHY. Auto-records to DB with score.
 3. hackmonty_evaluate(result) → get score
-4. Score > 0 → DRILL: 3 variations immediately, revalidate
+4. Score > 0 → DRILL: 3 variations immediately (same vector slug), revalidate
 5. Score = 0, 3rd attempt same vector → kg_discover(category="blocked", ...)
+```
+
+## EVERY 10 ITERATIONS — curate knowledge
+
+```
+Spawn knowledge-keeper("analyze iteration {N}") → it promotes dead vectors into
+discoveries and surfaces patterns. Then re-read kg_dead_vectors() before picking
+the next technique. Do NOT do this every iteration — only every ~10.
 ```
 
 ## COMBINATION PATTERNS (prioritize these)

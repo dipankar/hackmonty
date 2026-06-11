@@ -14,7 +14,11 @@ import httpx
 BASE_URL = "https://hackmonty.com"
 RUN_URL = f"{BASE_URL}/run/"
 COOLDOWN_SECS = 5.0
-MAX_RESUMES = 200
+MAX_RESUMES = 40
+# Hard wall-clock budget for a single run_code call (incl. resume chain). Keeps
+# one MCP tool call from blocking the tokenworm agent for tens of minutes when an
+# exploit triggers a long snapshot/resume chain.
+RUN_WALL_CLOCK_SECS = 90.0
 
 
 @dataclass
@@ -248,7 +252,8 @@ class AsyncHackMontyClient:
     """Async API client using httpx.AsyncClient for parallel workers."""
 
     BASE = "https://hackmonty.com"
-    MAX_RESUMES = 200
+    MAX_RESUMES = MAX_RESUMES
+    WALL_CLOCK_SECS = RUN_WALL_CLOCK_SECS
 
     def __init__(self, user_secret: str | None = None, concurrency: int = 4):
         self.client = httpx_async.AsyncClient(
@@ -302,7 +307,11 @@ class AsyncHackMontyClient:
             return result
 
         resumes = 0
+        timed_out = False
         while kind not in ("completed", "complete", "runtime_error", "syntax_error", "typing_error") and resumes < self.MAX_RESUMES:
+            if (_time.monotonic() - start_time) >= self.WALL_CLOCK_SECS:
+                timed_out = True
+                break
             snap = SnapshotResult(
                 snapshot_id=snapshot_id,
                 kind=kind,
@@ -363,6 +372,8 @@ class AsyncHackMontyClient:
             result.raw_response = body
         elif kind in ("runtime_error", "syntax_error", "typing_error"):
             result.error = body.get("error", f"Monty {kind}")
+        elif timed_out:
+            result.error = f"Wall-clock budget ({self.WALL_CLOCK_SECS:.0f}s) exceeded after {resumes} resumes"
         else:
             result.error = f"Max resumes ({self.MAX_RESUMES}) exceeded"
         result.elapsed_ms = (_time.monotonic() - start_time) * 1000

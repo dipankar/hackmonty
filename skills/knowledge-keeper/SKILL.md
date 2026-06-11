@@ -2,7 +2,7 @@
 name: knowledge-keeper
 description: Maintain the SQLite knowledge graph — analyze attempts, record discoveries, identify patterns
 agent: knowledge-keeper
-allowed-tools: hackmonty.mcp::kg_discover hackmonty.mcp::kg_dashboard hackmonty.mcp::kg_dead_vectors hackmonty.mcp::kg_recent hackmonty.mcp::notes_history hackmonty.mcp::program_read hackmonty.mcp::findings_read read
+allowed-tools: hackmonty.mcp::kg_discover hackmonty.mcp::kg_dashboard hackmonty.mcp::kg_dead_vectors hackmonty.mcp::kg_recent hackmonty.mcp::kg_query hackmonty.mcp::kg_bootstrap hackmonty.mcp::program_read read
 context: fork
 ---
 
