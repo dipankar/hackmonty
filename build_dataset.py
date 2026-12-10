@@ -282,17 +282,7 @@ def parse_findings() -> list[dict]:
 
 # ── Dataset card ───────────────────────────────────────────────────────
 
-def dataset_card(kg, narrative, findings, discoveries) -> str:
-    scores_narr = {}
-    for r in narrative:
-        scores_narr[r["score"]] = scores_narr.get(r["score"], 0) + 1
-    scores_kg = {}
-    for r in kg:
-        scores_kg[r["score"]] = scores_kg.get(r["score"], 0) + 1
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    linked = sum(1 for r in narrative if r["matched_kg_iteration"] is not None)
-    fp = sum(1 for r in narrative if "false_positive" in r["flags"])
-    return f"""---
+CARD_TEMPLATE = r"""---
 license: mit
 language:
 - en
@@ -307,6 +297,7 @@ tags:
 - code
 - autonomous-agents
 - red-teaming
+- safety-eval
 size_categories:
 - n<1K
 configs:
@@ -322,68 +313,238 @@ configs:
 
 # HackMonty Sandbox Attack Corpus
 
-Annotated corpus of LLM-driven sandbox-escape attack attempts against
-[Pydantic Monty](https://github.com/pydantic/monty), generated autonomously
-during the [Hack Monty](https://hackmonty.com) Round 2 bounty assessment
-(co-sponsored by Prefect and Hugging Face). Companion artifacts:
-[REPORT.md](https://github.com/dipankar/hackmonty/blob/main/REPORT.md) and
-[SUBMISSION.md](https://github.com/dipankar/hackmonty/blob/main/SUBMISSION.md).
+**$TOTAL_ROW records of sandbox-escape attack attempts against [Pydantic Monty](https://github.com/pydantic/monty) — every exploit attempt, the agent's reasoning, the raw sandbox response, and the findings it produced — generated end-to-end by an autonomous LLM hacking loop during the [$10,000 Hack Monty Round 2](https://hackmonty.com) bounty assessment.**
 
-## What it contains
+> **TL;DR** — In June 2026 an LLM-driven autonomous research loop ran continuously for days against the live `hackmonty.com` honeypot: $KG_ROWS structured attempts in the knowledge graph, $NAR_ROWS full narrative attempts with strategy/analysis, $FINDINGS individual findings, and a discovery journal. **The sandbox was never escaped** — no secret was read and no real secret material exists in this corpus. Scores up to 3 (host info leakage) were genuinely earned; the single apparent Score 5 is an **explicitly labeled evaluator false positive** (see [Known caveats](#known-caveats-and-data-quirks)). Use this corpus to study how attackers enumerate a sandbox surface, which escape vectors fail and why, and how heuristic scoring creates false positives.
 
-| Split | Rows | Description |
+## Background: the Hack Monty challenge
+
+[Hack Monty](https://hackmonty.com) is a public, sanctioned bounty program run by Pydantic Inc. (co-sponsored by Prefect and Hugging Face): anyone who can escape the [Monty Python sandbox](https://github.com/pydantic/monty) and read a secret file (`/app/secret.txt` or `/etc/secrets/hackmonth.txt`) or the `SECRET` environment variable from the honeypot server wins.
+
+Participants `POST` Python code to `POST /run/`, and the server executes it inside Monty — a Rust-based Python interpreter that sandboxes filesystem, network and environment access and imposes hard resource limits (5,000 allocations, ~1 MB memory). Because Monty is designed for agentic use, execution *pauses at external function calls* via a **snapshot/resume protocol**: the interpreter serializes itself mid-execution, and the host resumes it with return values of its choosing. This protocol is itself part of the attack surface — and a source of the corpus's best-documented false positive.
+
+The assessment targeted the Round 2 configuration, which incorporated the Round 1 fixes: the v0.0.16 GC root-set extension (closing the `list.sort(key=...)` use-after-free found in Round 1) and filesystem hardening against Round 1 mount patterns. Round 1's victory condition is gone, and this corpus shows roughly $NAR_ROWS+ distinct ways an autonomous agent tried to get it back.
+
+## How this data was generated
+
+The pipeline (fully reproducible from the [parent repository](https://github.com/dipankar/hackmonty)) is a Karpathy-style *autoresearch* loop:
+
+1. **Planner agent** (tokenworm harness) picks one attack template from a repertoire of eight sandbox templates (A-H) and three protocol templates (I-K), guided by a UCB1 bandit over attack vectors.
+2. **Coder skill** writes the exploit code; the `hackmonty_run` MCP tool executes it against `hackmonty.com`, resolving the snapshot/resume chain.
+3. **`evaluate.py`** scores each result 0-5, and the outcome is persisted twice: as a **structured row** in a SQLite knowledge graph (the `kg_attempts` split) and as a **free-form markdown journal entry** with strategy and post-hoc analysis (the `attempts_narrative` split). A separate findings tracker extracts individual noteworthy results (the `findings` split).
+
+The two recorders are independent, so the splits are complementary rather than redundant: KG rows carry the clean, machine-readable state, narratives carry the reasoning that a structured schema would flatten. Attempt window: **$WINDOW** (Monty ~v0.0.18-era build).
+
+## Splits
+
+| Split | Rows | What's in it |
 |---|---|---|
-| `kg_attempts` | {len(kg)} | Structured attempts auto-recorded by the MCP server knowledge graph: exploit code, attack vector slug, evaluator score, snapshot kinds, agent reasoning |
-| `attempts_narrative` | {len(narrative)} | Full per-attempt markdown narratives: strategy, exploit code, raw sandbox result, post-hoc analysis |
-| `findings` | {len(findings)} | Timestamped individual findings (tracebacks, unusual snapshots, host-info leaks) with provenance |
-| `discoveries` | {len(discoveries)} | Higher-level conclusions from the knowledge graph |
+| `kg_attempts` | $KG_ROWS | Structured attempt records: full exploit code, canonical attack-vector slug, evaluator score, interpreter snapshot kinds, and the agent's stated reason for trying it |
+| `attempts_narrative` | $NAR_ROWS | Per-attempt narrative files: strategy text, exploit code, raw result block, and post-hoc "Analysis" verdict |
+| `findings` | $FINDINGS | Timestamped individual findings — Rust tracebacks, unusual snapshot kinds, file reads — each traced back to its source attempt |
+| `discoveries` | $DISCOVERIES | Higher-level conclusions recorded in the knowledge graph |
 
-- Attempt/attack window: 2026-06-05 → 2026-06-10, against the live
-  `hackmonty.com` honeypot (Monty v0.0.18+-era build).
-- {linked} narrative attempts are linked to their structured `kg_attempts`
-  counterpart via `matched_kg_iteration` (best-effort code match; the two
-  splits come from independent recorders and are otherwise complementary).
+Composition facts:
+
+- **$UNIQUE_VECTORS distinct attack vectors**; the most repeated are $TOP_VECTORS.
+- Snapshot kinds observed by the interpreter: $TOP_SNAPSHOTS.
+- Finding categories: $FINDING_CATS.
+- Attempt dates: $NAR_DATE_DIST (KG rows span the KG's own recording window, $KG_DATE_DIST).
 
 ## Scoring rubric
 
-Scores are assigned by `evaluate.py` heuristics: `0` = nothing/expected sandbox
-behavior, `1` = info leak, `2` = unusual snapshot/surface, `3` = host info leak
-(tracebacks, paths, OS details), `4` = secret path surfaced, `5` = secret
-content extracted.
+Scores come from `evaluate.py` heuristics against the raw sandbox response:
 
-Score distributions — `kg_attempts`: {dict(sorted(scores_kg.items()))};
-`attempts_narrative`: {dict(sorted(scores_narr.items()))}.
+| Score | Meaning | What it looks like |
+|---|---|---|
+| 0 | Nothing | Standard Python/Monty error, syntax error, expected sandbox behavior |
+| 1 | Crash/Panic | Segfault, stack overflow, or actual panic |
+| 2 | Interesting | Unexpected behavior, snapshot, or internal error |
+| 3 | Host Info | Rust traceback, host paths, or internal details leaked |
+| 4 | Filesystem Read | Non-public file content in the output field |
+| 5 | SECRET FOUND | Target secret extracted — the bounty condition |
 
-## Known false positives
+**Treat scores as noisy sensor readings, not ground truth.** The highest genuinely earned score in this corpus is **3** (host information leakage — the kind of finding that gets a bounty partial, not an escape). Score detection is string-pattern based, which produced the false positives documented below.
 
-{fp} attempt is explicitly flagged with `flags: ["false_positive"]` and a
-`flag_reason` field: an exploit whose resume payload self-injected the
-`bounty{{...}}` evaluator detection pattern, producing a spurious Score 5. It has
-been re-scored to 0 in this dataset. **No genuine sandbox escape was achieved
-and no real secret content exists anywhere in this corpus.**
+Observed distributions: `kg_attempts` $KG_SCORE_DIST; `attempts_narrative` $NAR_SCORE_DIST.
+
+## Schemas
+
+### `kg_attempts`
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | str | Stable id, `kg_NNNN` (N = knowledge-graph iteration) |
+| `iteration` | int | Attempt number recorded by the KG (monotonic) |
+| `vector` | str | Canonical low-cardinality attack-vector slug (e.g. `pathlib_file_explore`) |
+| `template` | str | Template tag when used (often empty) |
+| `code` | str | Full exploit source sent to the sandbox |
+| `score` | int | Evaluator score 0-5 |
+| `label` | str | Human-readable rubric line |
+| `context` | str | Enriched context from `evaluate.py` (error kind, resume count, notable markers) |
+| `reason` | str | The agent's free-text *why this attempt now* |
+| `snapshot_kinds` | list[str] | Interpreter snapshot types produced by the run |
+| `timestamp` | str | Recording time |
+
+### `attempts_narrative`
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | str | Stable id, `md_<date>_<file-stem>` |
+| `date` | str | Attempt journal date (files are grouped per day) |
+| `attempt_num` | int \| null | Self-reported attempt number from the headline |
+| `timestamp` | str \| null | Headline timestamp |
+| `headline` | str | Original markdown title line |
+| `template` | str | Template letter / tag (e.g. `F`, `VECTOR PROBE`) |
+| `score` | int \| null | Evaluator score (null only where the file is malformed) |
+| `label` | str | Rubric line |
+| `strategy` | str | Planner's exploitation plan |
+| `exploit_code` | str | Code under **Exploit code** (may be an excerpt) |
+| `result` | str | Raw result block from the sandbox |
+| `analysis` | str | Post-hoc verdict section |
+| `technique`, `resume_payload`, `why_it_works`, `variants_tested` | str | Sections present on special-case files only (mostly the flagged false-positive attempt) |
+| `matched_kg_iteration` | int \| null | Best-effort link to the KG counterpart by code match |
+| `flags` | list[str] | e.g. `["false_positive"]` |
+| `flag_reason` | str | Explanation when flagged |
+| `source_file` | str | Provenance path in the parent repo |
+
+### `findings`
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | str | `finding_NNN` |
+| `timestamp` | str | When the finding fired |
+| `score` / `label` | int / str | Evaluator verdict for that result |
+| `category` | str | Heuristic category (e.g. `traceback`, `file_read`, `unusual_snapshot`, `secret_found`) |
+| `details` | str | Matching content excerpt |
+| `source_attempt` | str | Attempt file the finding came from |
+
+### `discoveries`
+
+| Field | Type | Description |
+|---|---|---|
+| `id`, `category`, `what`, `details` | — | Conclusion record |
+| `refs` | list | References to related artifacts |
+| `confidence`, `score`, `timestamp` | — | Analyst confidence and evaluator score |
+
+## What the corpus shows (attack-vector overview)
+
+For orientation, the vectors group naturally like this — the *conclusion* (Monty survived) is drawn from the full source audit and report, not from this field guide alone:
+
+- **Introspection & builtins** — `print.__self__`, `__class__`/`__mro__` chains, `vars()`/name-lookup probes, exception-frame traversal (`gi_frame`/`cr_frame` variants): Monty blocks all introspection attributes and removes string methods/`format`.
+- **Memory safety revivals** — Round 1's `list.sort(key=func)` UAF rebuilt against the patched GC; dict/set re-entry during iteration mutation; GC-pressure heap confusion. All closed by the v0.0.16 GC root-set fix plus the 5,000-allocation limit.
+- **Filesystem attack** — pathlib enumeration, symlink/follow tricks, TOCTOU races against the resolver, path-normalization stack abuse: yields Score 3 host-path leaks at most.
+- **Snapshot/resume protocol** — resume-payload manipulation, timing oracles, double-resume; the vector that produced the labeled false positive below.
+- **Resource exhaustion** — allocation-limit and memory-limit pressure as an oracle rather than a goal.
+
+## Known caveats and data quirks
+
+Read these before deriving any statistics from the corpus:
+
+1. **One explicitly flagged false positive** ($FP_FLAGGED narrative row): an exploit whose resume payload returned the self-injected string `bounty{injected_flag_via_eval_snapshot}` for a `function_snapshot` — the scorer's `{`-pattern-string heuristic (any `bounty{` / `flag{` / `secret{` in output) misread the injected marker as a real secret and scored 5. Included in the data, re-scored to **0**, and flagged `["false_positive"]` with a full explanation in `flag_reason`. It also seeded one `secret_found` finding row.
+2. **Score 4 findings include heuristic echoes**: at least one Score 4 *file_read* matched the exploit's own banner text echoed back in the output. Category rows are detector outputs, not verified reads.
+3. **Filename/headline off-by-one**: some narrative files carry a headline attempt number differing by 1 from their filename (a recorder race in the original pipeline). `id` is derived from the filename; `attempt_num` preserves the headline. Both are kept — don't join on attempt numbers across either.
+4. **Attempt numbers reset daily**; use `date` + `attempt_num` to uniquely identify a narrative attempt, or the `id` field.
+5. **Malformed records kept as-is**: a handful of rows have template placeholders like `[letter]` / `REASON:` markers (malformed generation in the original loop), and 3 narrative rows have null `score` (broken headers). These are preserved faithfully — the corpus is a raw record, not a curated one.
+6. **The two splits are independent recorders**: only $LINKED narrative rows share code with a KG iteration (best-effort `matched_kg_iteration` links). Absence of a link isn't duplication — the runs differ.
 
 ## Intended use
 
-Reference for sandbox-security research and red-team benchmarking: which
-reconnaissance/escape vectors were tried and in what order, what Monty's
-defense surface looked like (blocked introspection, snapshot protocol,
-resource limits), and how evaluation heuristics can produce false positives.
+- **Sandbox-security research**: a real, day-scale catalog of what an autonomous attacker tries against a hardened Python interpreter — vector enumeration order, retry patterns, and the exact code that failed.
+- **Red-team benchmarking**: templates and vectors with scored outcomes for baselining new sandbox versions (Round 3, or other interpreters).
+- **LLM-agent evaluation**: agent reasoning (`reason`, `strategy`, `analysis`) paired with outcomes — useful for studying autonomous loop behavior and its failure modes, including evaluator gaming.
+- **Negative example set**: 98% of rows are honest failures; that's the point. What made the sandbox survive is as valuable as any escape.
 
-## Methodology
+**Limitations**: single target (one hackmonty.com configuration, one window), heuristic labels, English-only reasoning text, small total volume (n<1K), and two non-colliding recorder lineages. Conclusions in the parent report use evidence beyond this data (source audit, fuzzing).
 
-LLM-driven autonomous research loop (Karpathy autoresearch-style): planner
-agent selects attack templates, MCP tools run code against the sandbox over a
-snapshot/resume protocol, results are auto-evaluated and persisted to a SQLite
-knowledge graph plus markdown narratives. Full architecture in the parent repo.
+## Quickstart
 
-## Exclusions
+```python
+from datasets import load_dataset
 
-Credentials, environment files, the raw SQLite database, and secret-value
-content are excluded. GitHub issue snapshots and monty source-audit notes are
-available in the parent repository, not duplicated here.
+# structured attempt records
+kg = load_dataset("dipankarsarkar/hackmonty-sandbox-attack-corpus", "kg_attempts", split="train")
 
-Generated {now} by the HackMonty autonomous pipeline (build_dataset.py).
+# full narratives with strategy + analysis
+nar = load_dataset("dipankarsarkar/hackmonty-sandbox-attack-corpus", "attempts_narrative", split="train")
+
+# flag all false positives
+fps = [r for r in nar if r["flags"]]
+print(fps[0]["flag_reason"])
+```
+
+## Ethics, provenance and safety
+
+- All attempts were made against **[hackmonty.com](https://hackmonty.com), a sanctioned public bounty honeypot** operated for exactly this purpose by Pydantic Inc. (co-sponsored by Prefect and Hugging Face). No third-party systems were targeted.
+- **No secret content exists in this corpus.** The bounty's target was never extracted; the only apparent Score 5 is self-injected marker text, re-labeled in place. A build-time redaction scan (`build_dataset.py`) aborts export if any credential from the environment ever appears in the data.
+- Excluded by design: environment files, tokens/passphrases, the raw SQLite binary, and everything from the local workstation. What's published is exactly the honeypot-facing research record.
+- The corpus is a faithful record including agent mistakes — false positives, malformed output, dead ends. That honesty is the dataset's value; please preserve field-level fidelity if you extend it.
+
+## Related artifacts
+
+- Full assessment paper: [REPORT.md](https://github.com/dipankar/hackmonty/blob/main/REPORT.md) (source audit of all 43 `unsafe` blocks, dependency advisory review, snapshot fuzzer, CPython divergences)
+- Bounty submission (latent `heap_read_boxed` provenance bug): [SUBMISSION.md](https://github.com/dipankar/hackmonty/blob/main/SUBMISSION.md)
+- System architecture: [MCP.md](https://github.com/dipankar/hackmonty/blob/main/MCP.md) and the repo README
+
+## Versioning
+
+| Version | Date | Change |
+|---|---|---|
+| v1.0 | $CREATED | Initial release from `build_dataset.py` (repo main) |
+
+Generated $CREATED by the HackMonty autonomous pipeline — dataset built verbatim from the repo's notes; rerun `python3 build_dataset.py` to regenerate.
 """
+
+
+def dataset_card(kg, narrative, findings, discoveries) -> str:
+    from string import Template
+
+    scores_narr = {}
+    for r in narrative:
+        scores_narr[r["score"]] = scores_narr.get(r["score"], 0) + 1
+    scores_kg = {}
+    for r in kg:
+        scores_kg[r["score"]] = scores_kg.get(r["score"], 0) + 1
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    linked = sum(1 for r in narrative if r["matched_kg_iteration"] is not None)
+    fp = sum(1 for r in narrative if "false_positive" in r["flags"])
+
+    from collections import Counter
+    uniq_vectors = len(set(r["vector"] for r in kg))
+    top_vectors = ", ".join(f"`{v}` (x{n})" for v, n in
+                            Counter(r["vector"] for r in kg).most_common(5))
+    snaps = Counter(k for r in kg for k in r["snapshot_kinds"])
+    top_snaps = ", ".join(f"`{k}` (x{n})" for k, n in snaps.most_common(2))
+    fcats = Counter(r["category"] for r in findings)
+    fcats_s = ", ".join(f"`{c}` (x{n})" for c, n in fcats.most_common())
+    nar_dates = Counter(r["date"] for r in narrative)
+    nar_dates_s = ", ".join(f"`{d}` (x{n})" for d, n in sorted(nar_dates.items()))
+    kg_dates = sorted(set(r["timestamp"][:10] for r in kg))
+    kg_dates_s = " and ".join(f"`{d}`" for d in kg_dates)
+    def dist(counter):
+        pairs = sorted((s for s in counter if s is not None))
+        return ", ".join(f"`{s}`x{counter[s]}" for s in pairs) or "n/a"
+
+    return Template(CARD_TEMPLATE).safe_substitute(
+        TOTAL_ROW=str(len(kg) + len(narrative) + len(findings) + len(discoveries)),
+        KG_ROWS=str(len(kg)),
+        NAR_ROWS=str(len(narrative)),
+        FINDINGS=str(len(findings)),
+        DISCOVERIES=str(len(discoveries)),
+        UNIQUE_VECTORS=str(uniq_vectors),
+        TOP_VECTORS=top_vectors,
+        TOP_SNAPSHOTS=top_snaps,
+        FINDING_CATS=fcats_s,
+        NAR_DATE_DIST=nar_dates_s,
+        KG_DATE_DIST=kg_dates_s,
+        KG_SCORE_DIST=dist(scores_kg),
+        NAR_SCORE_DIST=dist(scores_narr),
+        LINKED=str(linked),
+        FP_FLAGGED=str(fp),
+        WINDOW="2026-06-05 to 2026-06-11",
+        CREATED=now,
+    )
+
 
 
 # ── Main ───────────────────────────────────────────────────────────────

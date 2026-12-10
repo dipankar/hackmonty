@@ -56,6 +56,24 @@ uv run python run.py 20      # 20 iterations
 uv run python -B hackmonty_mcp_server.py --sse --port 8765
 ```
 
+## Public dataset
+
+The generated research data is published as a Hugging Face dataset with a full dataset card (background, methodology, schemas, scoring rubric, and known caveats):
+
+| Split | Rows | Contents |
+|---|---|---|
+| `kg_attempts` | 297 | Structured attempts: exploit code, attack vector, score, snapshot kinds, agent reasoning |
+| `attempts_narrative` | 681 | Narrative attempts: strategy, exploit code, raw result, post-hoc analysis |
+| `findings` | 57 | Individual findings (tracebacks, unusual snapshots, file reads) with provenance |
+| `discoveries` | 1 | Higher-level knowledge-graph conclusions |
+
+```python
+from datasets import load_dataset
+kg = load_dataset("dipankarsarkar/hackmonty-sandbox-attack-corpus", "kg_attempts", split="train")
+```
+
+Regenerate locally with `python3 build_dataset.py` — it includes a redaction scan that aborts the build if any credential string ever appears in the output.
+
 ## Results
 
 - **750+** exploit attempts across 4 orchestrator versions
@@ -64,7 +82,7 @@ uv run python -B hackmonty_mcp_server.py --sse --port 8765
 - **43 unsafe blocks** audited, **9 GHSA advisories** reviewed, **6 CPython divergences** documented
 - **Full report**: [REPORT.md](REPORT.md) | **Bounty submission**: [SUBMISSION.md](SUBMISSION.md)
 - **MCP documentation**: [MCP.md](MCP.md)
-- **Public dataset**: [hackmonty-sandbox-attack-corpus](https://huggingface.co/datasets/dipankarsarkar/hackmonty-sandbox-attack-corpus) on Hugging Face — 297 structured KG attempts, 681 narrative attempts, 57 findings (with known false positives explicitly labeled)
+- **Public dataset**: [dipankarsarkar/hackmonty-sandbox-attack-corpus](https://huggingface.co/datasets/dipankarsarkar/hackmonty-sandbox-attack-corpus) — 297 KG attempts + 681 narrative attempts + 57 findings, with known false positives explicitly labeled
 
 ## Files
 
