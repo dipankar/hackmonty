@@ -490,7 +490,8 @@ print(fps[0]["flag_reason"])
 
 | Version | Date | Change |
 |---|---|---|
-| v1.0 | $CREATED | Initial release from `build_dataset.py` (repo main) |
+| v1.0 | 2026-12-10 | Initial release from `build_dataset.py` (repo main) |
+| v1.1 | 2026-12-10 | Comprehensive dataset card (background, methodology, schemas, caveats). No changes to row data. |
 
 Generated $CREATED by the HackMonty autonomous pipeline — dataset built verbatim from the repo's notes; rerun `python3 build_dataset.py` to regenerate.
 """
