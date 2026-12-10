@@ -11,7 +11,7 @@ assessment into clean JSONL splits:
   README.md                     - dataset card
 
 Safety:
-  - Excludes .env, tokenworm secrets, venv, raw knowledge.db.
+  - Excludes .env, credentials, venv, raw knowledge.db.
   - Best-effort link between narrative attempts and KG rows via code match.
   - "SECRET FOUND" attempt is kept but re-labeled as a false positive
     (the resume payload self-injected the bounty{ evaluator pattern).
@@ -329,7 +329,7 @@ The assessment targeted the Round 2 configuration, which incorporated the Round 
 
 The pipeline (fully reproducible from the [parent repository](https://github.com/dipankar/hackmonty)) is a Karpathy-style *autoresearch* loop:
 
-1. **Planner agent** (tokenworm harness) picks one attack template from a repertoire of eight sandbox templates (A-H) and three protocol templates (I-K), guided by a UCB1 bandit over attack vectors.
+1. **Planner agent** (LLM harness) picks one attack template from a repertoire of eight sandbox templates (A-H) and three protocol templates (I-K), guided by a UCB1 bandit over attack vectors.
 2. **Coder skill** writes the exploit code; the `hackmonty_run` MCP tool executes it against `hackmonty.com`, resolving the snapshot/resume chain.
 3. **`evaluate.py`** scores each result 0-5, and the outcome is persisted twice: as a **structured row** in a SQLite knowledge graph (the `kg_attempts` split) and as a **free-form markdown journal entry** with strategy and post-hoc analysis (the `attempts_narrative` split). A separate findings tracker extracts individual noteworthy results (the `findings` split).
 

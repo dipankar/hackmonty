@@ -1,12 +1,14 @@
 # Hack Monty — Autonomous Sandbox Security Assessment
 
-An LLM-driven autonomous hacking loop targeting [Pydantic's $10,000 Hack Monty bounty](https://hackmonty.com). Built on the [autoresearch](https://github.com/karpathy/autoresearch) pattern, evolved through four versions to XBOW-style parallel swarms and finally to a [tokenworm](https://github.com/tokenworm/tokenworm) + MCP architecture.
+An LLM-driven autonomous hacking loop targeting [Pydantic's $10,000 Hack Monty bounty](https://hackmonty.com). Built on the [autoresearch](https://github.com/karpathy/autoresearch) pattern, evolved through four versions to XBOW-style parallel swarms and finally to an MCP-agent architecture.
 
-## Architecture (V4)
+📦 **Research data**: the full corpus of 1,036 annotated attack attempts is published on Hugging Face — [`dipankarsarkar/hackmonty-sandbox-attack-corpus`](https://huggingface.co/datasets/dipankarsarkar/hackmonty-sandbox-attack-corpus) ([dataset card](https://huggingface.co/datasets/dipankarsarkar/hackmonty-sandbox-attack-corpus/blob/main/README.md#hackmonty-sandbox-attack-corpus)).
+
+## Architecture
 
 ```
                     ┌──────────────────────────────────────┐
-                    │   tokenworm (LLM agent harness)       │
+                    │   Agent harness (LLM loop)           │
                     │                                       │
                     │  Provider: ollama_native              │
                     │  Skills: 4 role-focused SKILL.md      │
@@ -29,7 +31,7 @@ An LLM-driven autonomous hacking loop targeting [Pydantic's $10,000 Hack Monty b
 
 ## Quick Start
 
-### Production (tokenworm Zig binary)
+### Agent loop launcher
 ```bash
 # Requires: ollama daemon running (ollama serve)
 # Cloud models work transparently — no pull needed
@@ -40,13 +42,8 @@ export USER_SECRET=your-passphrase
 ./run.sh -i         # interactive REPL
 ```
 
-### Python SDK showcase
+### Autonomous loop demo
 ```bash
-# Install tokenworm Python SDK
-cd /home/dipankar/Github/tokenworm/bindings/python && pip install -e .
-
-# Run the demo (Uses InlineSkill, MCP, native Ollama Cloud API)
-cd /home/dipankar/Github/hackmonty
 uv run python run.py         # 500 iterations
 uv run python run.py 20      # 20 iterations
 ```
@@ -88,11 +85,10 @@ Regenerate locally with `python3 build_dataset.py` — it includes a redaction s
 
 | File | Purpose |
 |------|---------|
-| `run.sh` | Production launcher (tokenworm Zig binary) |
-| `run.py` | Python SDK showcase (tokenworm Python SDK) |
+| `run.sh` | Agent-loop launcher |
+| `run.py` | Autonomous loop demo (sync + async runs) |
 | `hackmonty_mcp_server.py` | MCP server — bounded sandbox, KG, and state tools |
 | `orchestrator.py` | V3 async swarm (standalone, no MCP) |
-| `tokenworm/config.json` | Self-contained config (provider, MCP, skills, hooks, sandbox) |
 | `skills/` | 4 SKILL.md files (orchestrator, bandit-master, analyst, coder) |
 | `program.md` | Agent instructions + attack template documentation |
 | `agent.py` | LLM driver (minimax + deepseek-v4-flash for V3) |
