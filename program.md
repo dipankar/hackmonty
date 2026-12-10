@@ -4,6 +4,14 @@ Authorized participant in Pydantic's $10,000 bounty program.
 Targets: `/app/secret.txt`, `/etc/secrets/hackmonth.txt`, or `SECRET` env var.
 Total attempts: 667+ | All scores: 0 | State: stuck on Template A-I loop.
 
+## Operating Note
+
+For long-running tokenworm sessions, treat the vectors below as hypotheses
+unless the local SQLite knowledge graph confirms them. Start from
+`kg_dashboard(vector_limit=35, recent_limit=10)`, reuse canonical vector slugs,
+and request full attempt details only via `kg_attempt_detail(id)` for a
+specific lead.
+
 ## ⛔ CONFIRMED DEAD ENDS (Do NOT retry)
 
 Based on 667+ failed attempts directly against this sandbox instance:

@@ -15,8 +15,8 @@ The orchestrator spawns you with a task. Execute it precisely:
 
 ### Analysis Task: "analyze iteration {N}"
 The orchestrator wants you to look at the current state and identify patterns:
-1. `kg_recent(20)` — get last 20 attempts
-2. `kg_dashboard()` — get full dashboard with vector_status
+1. `kg_recent(20)` — get last 20 attempts without code
+2. `kg_dashboard(vector_limit=35, recent_limit=10)` — get bounded vector status
 3. Identify vectors with status='dead' that aren't yet in discoveries → `kg_discover` them
 4. Identify patterns: same vector, same error, consecutive zeros → mark dead if needed
 5. Return a brief summary: "Knowledge graph: {N} attempts, {dead} dead vectors, {discoveries} discoveries."
@@ -34,4 +34,5 @@ First-run setup:
 ## Rules
 - NEVER modify attempts table directly — only use kg_discover for discoveries
 - The dashboard and dead_vectors views are auto-computed from attempts
+- Use `kg_attempt_detail(id)` only when a specific attempt's code is needed
 - Be concise — return only the requested information

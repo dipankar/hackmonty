@@ -10,7 +10,7 @@ argument-hint: "[max_iterations]"
 
 ## ⚠️ CRITICAL RULES
 
-1. **NEVER probe what kg_dashboard already knows.** Read the dashboard first. If a vector is dead, skip it.
+1. **NEVER probe what kg_dashboard already knows.** Read the bounded dashboard first. If a vector is dead, skip it.
 2. **COMBINE techniques.** One technique alone may fail. Try print.__self__ + name_lookup, or sort + gc, or format string + traceback.
 3. **EVERY hackmonty_run MUST have a reason.** No blind probes.
 4. **Follow research leads.** The Veria Labs writeup found a real Monty GC UAF. That's priority #1.
@@ -19,8 +19,8 @@ argument-hint: "[max_iterations]"
 ## BOOTSTRAP (once per session)
 
 ```
-1. kg_dashboard() → understand what's dead, what's promising
-2. kg_dead_vectors() → NEVER re-try these
+1. kg_dashboard(vector_limit=35, recent_limit=10) → understand what's dead, what's promising
+2. kg_dead_vectors(limit=100) → NEVER re-try these
 3. program_read() → refresh on constraints
 # NOTE: Do NOT kg_bootstrap. The KG is now self-populating (hackmonty_run records
 # every attempt with a clean vector slug). kg_bootstrap re-imports legacy .md files
@@ -63,6 +63,7 @@ the next technique. Do NOT do this every iteration — only every ~10.
 - Don't probe what's already in kg_dashboard
 - Don't call hackmonty_run without a specific exploit technique
 - Don't read state/program/source every iteration — read once
+- Don't request full code/history by default. Use kg_attempt_detail(id) only for a specific lead.
 - Don't iterate on score-0 results beyond 2 tries
 - Don't use bandit, templates, or rotated vectors
 

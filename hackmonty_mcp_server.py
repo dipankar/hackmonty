@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hack Monty MCP Server — boundary tools for tokenworm agent harness.
 
-16 tools exposed via FastMCP @mcp.tool() decorators.
+Tools exposed via FastMCP @mcp.tool() decorators.
 Communication via stdio JSON-RPC.
 """
 
@@ -19,6 +19,55 @@ ATTEMPTS_DIR = NOTES_DIR / "attempts"
 RESULTS_DIR = NOTES_DIR / "results"
 STATE_FILE = NOTES_DIR / "state.json"
 KG_DB = NOTES_DIR / "knowledge.db"
+
+DEFAULT_FIELD_CHARS = 500
+DEFAULT_TOOL_CHARS = 12_000
+DEFAULT_QUERY_ROWS = 50
+MAX_QUERY_ROWS = 200
+MAX_FIELD_CHARS = 4_000
+
+
+def _clamp_int(value: int, default: int, minimum: int, maximum: int) -> int:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(minimum, min(maximum, n))
+
+
+def _clip_text(value: Any, max_chars: int = DEFAULT_FIELD_CHARS) -> str:
+    text = "" if value is None else str(value)
+    max_chars = _clamp_int(max_chars, DEFAULT_FIELD_CHARS, 0, MAX_FIELD_CHARS)
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars] + f"... [truncated {len(text) - max_chars} chars]"
+
+
+def _clip_row(row: dict[str, Any], max_chars: int = DEFAULT_FIELD_CHARS) -> dict[str, Any]:
+    return {
+        k: _clip_text(v, max_chars) if isinstance(v, str) else v
+        for k, v in row.items()
+    }
+
+
+def _json_limited(payload: Any, max_chars: int = DEFAULT_TOOL_CHARS) -> str:
+    """Serialize a bounded MCP response.
+
+    The tokenworm MCP transport reads one JSON-RPC line into memory and then
+    stores tool text in conversation history. Keep default tool responses small;
+    detailed data remains available via explicit detail tools or SQL queries.
+    """
+    max_chars = _clamp_int(max_chars, DEFAULT_TOOL_CHARS, 1_000, 200_000)
+    text = json.dumps(payload, indent=2)
+    if len(text) <= max_chars:
+        return text
+    clipped = {
+        "truncated": True,
+        "max_chars": max_chars,
+        "original_chars": len(text),
+        "preview": text[:max_chars],
+    }
+    return json.dumps(clipped, indent=2)
 
 mcp = FastMCP("hackmonty-mcp")
 
@@ -112,7 +161,8 @@ _kg_init()
 # ── Execution Layer ────────────────────────────────────────────
 
 @mcp.tool()
-async def hackmonty_run(code: str, vector: str, reason: str = "") -> str:
+async def hackmonty_run(code: str, vector: str, reason: str = "",
+                        max_chars: int = DEFAULT_TOOL_CHARS) -> str:
     """Run Python code in sandbox.
 
     'vector' is REQUIRED — a SHORT canonical technique slug used to group
@@ -121,7 +171,7 @@ async def hackmonty_run(code: str, vector: str, reason: str = "") -> str:
     when retrying the same technique — this is how the KG marks vectors dead.
     'reason' is the free-text explanation of WHY you're trying this now.
 
-    Returns JSON: success, error, output, print_output, num_snapshots,
+    Returns bounded JSON: success, error, output, print_output, num_snapshots,
     snapshot_kinds, elapsed_ms, total_resumes, context.
     Automatically records the attempt to the knowledge graph.
     """
@@ -136,14 +186,15 @@ async def hackmonty_run(code: str, vector: str, reason: str = "") -> str:
         kinds = [s.kind for s in result.snapshots]
         raw = {
             "success": result.success,
-            "error": (result.error or "")[:500],
-            "output": str(result.raw_response.get("output", ""))[:500],
-            "print_output": result.raw_response.get("print_output", "")[:500],
+            "error": _clip_text(result.error or "", DEFAULT_FIELD_CHARS),
+            "output": _clip_text(result.raw_response.get("output", ""), DEFAULT_FIELD_CHARS),
+            "print_output": _clip_text(result.raw_response.get("print_output", ""), DEFAULT_FIELD_CHARS),
             "num_snapshots": len(result.snapshots),
-            "snapshot_kinds": kinds,
+            "snapshot_kinds": kinds[:25],
+            "snapshot_kinds_truncated": len(kinds) > 25,
             "elapsed_ms": result.elapsed_ms,
             "total_resumes": result.total_resumes,
-            "context": enrich_context(result),
+            "context": _clip_text(enrich_context(result), DEFAULT_FIELD_CHARS),
         }
         # Auto-evaluate and record to knowledge graph.
         # Iteration self-increments inside _kg_record (DB MAX+1), so we no
@@ -159,7 +210,7 @@ async def hackmonty_run(code: str, vector: str, reason: str = "") -> str:
             reason=reason or "no reason given",
             snapshot_kinds=kinds,
         )
-        return json.dumps(raw)
+        return _json_limited(raw, max_chars)
     finally:
         await client.close()
 
@@ -188,9 +239,10 @@ def hackmonty_evaluate(result_json: str) -> str:
         total_resumes=data.get("total_resumes", 0),
     )
     er = evaluate(result)
-    return json.dumps({
+    return _json_limited({
         "score": er.score, "label": SCORE_LABELS.get(er.score, ""),
-        "category": er.category, "details": er.details,
+        "category": er.category,
+        "details": [_clip_text(d, DEFAULT_FIELD_CHARS) for d in er.details],
     })
 
 
@@ -333,51 +385,127 @@ def kg_discover(category: str, what: str, details: str = "",
     return json.dumps({"ok": True, "discovery": what})
 
 @mcp.tool()
-def kg_dashboard() -> str:
-    """Full knowledge graph dashboard: vector_status + recent attempts."""
+def kg_dashboard(vector_limit: int = 35, recent_limit: int = 10,
+                 discovery_limit: int = 10, include_discovery_details: bool = False,
+                 max_chars: int = DEFAULT_TOOL_CHARS) -> str:
+    """Bounded knowledge graph dashboard.
+
+    Returns summary counts, vector status rows, recent attempts without code,
+    and recent discoveries. Use kg_attempt_detail(id) for full attempt details.
+    """
+    vector_limit = _clamp_int(vector_limit, 35, 1, 200)
+    recent_limit = _clamp_int(recent_limit, 10, 1, 100)
+    discovery_limit = _clamp_int(discovery_limit, 10, 0, 50)
     db = _kg_connect()
-    vectors = [dict(r) for r in db.execute("SELECT * FROM vector_status ORDER BY status, best_score DESC").fetchall()]
-    recent = [dict(r) for r in db.execute("SELECT * FROM recent_attempts").fetchall()]
-    discoveries = [dict(r) for r in db.execute(
-        "SELECT category, what, details, refs, confidence FROM discoveries ORDER BY id DESC LIMIT 20"
+    summary = {
+        "attempts": db.execute("SELECT COUNT(*) AS n FROM attempts").fetchone()["n"],
+        "discoveries": db.execute("SELECT COUNT(*) AS n FROM discoveries").fetchone()["n"],
+        "vectors": db.execute("SELECT COUNT(*) AS n FROM vector_status").fetchone()["n"],
+    }
+    vectors = [dict(r) for r in db.execute(
+        "SELECT vector, attempts, best_score, status FROM vector_status "
+        "ORDER BY CASE status WHEN 'promising' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, "
+        "best_score DESC, attempts DESC LIMIT ?",
+        (vector_limit,),
+    ).fetchall()]
+    recent = [_clip_row(dict(r), 300) for r in db.execute(
+        "SELECT id, iteration, vector, score, reason, context, snapshot_kinds, timestamp "
+        "FROM attempts ORDER BY id DESC LIMIT ?",
+        (recent_limit,),
+    ).fetchall()]
+    discovery_cols = "id, category, what, refs, confidence, timestamp"
+    if include_discovery_details:
+        discovery_cols = "id, category, what, details, refs, confidence, timestamp"
+    discoveries = [_clip_row(dict(r), 700) for r in db.execute(
+        f"SELECT {discovery_cols} FROM discoveries ORDER BY id DESC LIMIT ?",
+        (discovery_limit,),
     ).fetchall()]
     db.close()
-    return json.dumps({
+    return _json_limited({
+        "summary": summary,
         "vectors": vectors,
         "recent_attempts": recent,
         "discoveries": discoveries,
-    }, indent=2)
+        "detail_hint": "Use kg_attempt_detail(id) for code, full reason, and context.",
+    }, max_chars)
 
 @mcp.tool()
-def kg_dead_vectors() -> str:
-    """Return JSON list of vectors with status='dead'."""
+def kg_dead_vectors(limit: int = 100, max_chars: int = DEFAULT_TOOL_CHARS) -> str:
+    """Return bounded JSON list of vectors with status='dead'."""
+    limit = _clamp_int(limit, 100, 1, 500)
     db = _kg_connect()
     rows = [dict(r) for r in db.execute(
-        "SELECT vector, attempts, best_score FROM vector_status WHERE status='dead' ORDER BY vector"
+        "SELECT vector, attempts, best_score FROM vector_status "
+        "WHERE status='dead' ORDER BY attempts DESC, vector LIMIT ?",
+        (limit,),
     ).fetchall()]
     db.close()
-    return json.dumps(rows)
+    return _json_limited(rows, max_chars)
 
 @mcp.tool()
-def kg_recent(n: int = 50) -> str:
-    """Return last N attempts from the knowledge graph."""
+def kg_recent(n: int = 50, include_code: bool = False,
+              max_field_chars: int = DEFAULT_FIELD_CHARS,
+              max_chars: int = DEFAULT_TOOL_CHARS) -> str:
+    """Return last N attempts from the knowledge graph with bounded fields."""
+    n = _clamp_int(n, 50, 1, 200)
+    max_field_chars = _clamp_int(max_field_chars, DEFAULT_FIELD_CHARS, 80, MAX_FIELD_CHARS)
+    columns = "id, iteration, vector, template, score, label, context, reason, snapshot_kinds, timestamp"
+    if include_code:
+        columns += ", code"
     db = _kg_connect()
-    rows = [dict(r) for r in db.execute(
-        "SELECT id, iteration, vector, score, reason, timestamp FROM attempts ORDER BY id DESC LIMIT ?", (n,)
+    rows = [_clip_row(dict(r), max_field_chars) for r in db.execute(
+        f"SELECT {columns} FROM attempts ORDER BY id DESC LIMIT ?", (n,)
     ).fetchall()]
     db.close()
-    return json.dumps(rows)
+    return _json_limited(rows, max_chars)
 
 @mcp.tool()
-def kg_query(sql: str) -> str:
-    """Run a read-only SQL query against the knowledge graph."""
-    if not sql.strip().upper().lstrip().startswith("SELECT"):
+def kg_attempt_detail(attempt_id: int, max_code_chars: int = 4_000,
+                      max_field_chars: int = 2_000,
+                      max_chars: int = DEFAULT_TOOL_CHARS) -> str:
+    """Return one attempt with bounded code/reason/context by numeric id."""
+    max_code_chars = _clamp_int(max_code_chars, 4_000, 0, 20_000)
+    max_field_chars = _clamp_int(max_field_chars, 2_000, 100, 10_000)
+    db = _kg_connect()
+    row = db.execute(
+        "SELECT id, iteration, vector, template, code, score, label, context, "
+        "reason, snapshot_kinds, timestamp FROM attempts WHERE id = ?",
+        (attempt_id,),
+    ).fetchone()
+    db.close()
+    if row is None:
+        return _json_limited({"error": f"attempt {attempt_id} not found"}, max_chars)
+    data = dict(row)
+    data["code"] = _clip_text(data.get("code", ""), max_code_chars)
+    for field in ("reason", "context", "label", "snapshot_kinds"):
+        data[field] = _clip_text(data.get(field, ""), max_field_chars)
+    return _json_limited(data, max_chars)
+
+@mcp.tool()
+def kg_query(sql: str, row_limit: int = DEFAULT_QUERY_ROWS,
+             max_field_chars: int = DEFAULT_FIELD_CHARS,
+             max_chars: int = DEFAULT_TOOL_CHARS) -> str:
+    """Run a bounded read-only SQL query against the knowledge graph."""
+    stripped = sql.strip()
+    upper = stripped.upper().lstrip()
+    if not upper.startswith("SELECT"):
         return json.dumps({"error": "Only SELECT queries allowed"})
+    if ";" in stripped.rstrip(";"):
+        return json.dumps({"error": "Only one SELECT statement is allowed"})
+    row_limit = _clamp_int(row_limit, DEFAULT_QUERY_ROWS, 1, MAX_QUERY_ROWS)
+    max_field_chars = _clamp_int(max_field_chars, DEFAULT_FIELD_CHARS, 80, MAX_FIELD_CHARS)
     db = _kg_connect()
     try:
-        rows = [dict(r) for r in db.execute(sql).fetchall()]
+        cur = db.execute(stripped.rstrip(";"))
+        rows = [_clip_row(dict(r), max_field_chars) for r in cur.fetchmany(row_limit + 1)]
+        truncated = len(rows) > row_limit
+        rows = rows[:row_limit]
         db.close()
-        return json.dumps(rows)
+        return _json_limited({
+            "rows": rows,
+            "row_limit": row_limit,
+            "truncated": truncated,
+        }, max_chars)
     except Exception as e:
         db.close()
         return json.dumps({"error": str(e)})

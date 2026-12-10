@@ -1,62 +1,65 @@
-# MCP Server — Boundary Tools for Hack Monty
+# MCP Server - Hack Monty Boundary Tools
 
-The MCP server exposes 17 boundary tools that tokenworm uses to interact with
-the hackmonty.com sandbox, manage the bandit, and track state.
+`hackmonty_mcp_server.py` exposes the boundary between tokenworm and the
+Hack Monty assessment target. Tools are intentionally bounded by default so
+long-running sessions do not keep full histories, code blobs, or large query
+results in the agent conversation.
 
 ## Modes
 
-### Stdio (default — used by tokenworm)
+### Stdio
+
+Used by tokenworm via `tokenworm/config.json`:
+
 ```bash
 uv run python -B hackmonty_mcp_server.py
 ```
 
-Tokenworm connects automatically via the `mcp.servers` section in config:
-```json
-"mcp": {"servers": {"hackmonty": {"command": "uv", "args": [...], "transport": "stdio"}}}
-```
+### SSE
 
-### SSE (remote access)
+Useful for remote/manual clients:
+
 ```bash
 uv run python -B hackmonty_mcp_server.py --sse --port 8765
 ```
 
-Connect from tokenworm via SSE transport:
-```json
-"mcp": {"servers": {"hackmonty-remote": {"url": "https://my-server:8765/sse", "transport": "sse"}}}
-```
+## Tool Groups
 
-Or connect via SSE from anywhere that supports MCP SSE clients (Cursor, Zed, etc.):
-```json
-{"mcpServers": {"hackmonty": {"url": "http://localhost:8765/sse"}}}
-```
+### Execution
 
-## Tools (17 total)
-
-### Execution Layer
 | Tool | Purpose |
 |------|---------|
-| `hackmonty_run` | POST Python code to hackmonty.com, handle snapshot/resume |
-| `hackmonty_evaluate` | Score a run result 0-5 |
-| `hackmonty_revalidate` | Re-run 3x, require >=2/3 output hash match |
-| `hackmonty_syntax_check` | Validate Python syntax before running |
+| `hackmonty_run` | Run sandbox code, follow snapshot/resume, auto-record to KG |
+| `hackmonty_evaluate` | Score a bounded run result |
+| `hackmonty_revalidate` | Re-run promising code 3 times |
+| `hackmonty_syntax_check` | Compile-check Python before running |
 
-### Bandit Layer
+### State And Artifacts
+
 | Tool | Purpose |
 |------|---------|
-| `bandit_select` | Pick next template via UCB1 bandit |
-| `bandit_update` | Update bandit stats after attempt |
-| `bandit_novelty` | Check code for near-duplicates |
-| `bandit_kill` | Kill a template for 25 iterations |
-| `bandit_summary` | Get stats for all templates |
+| `attempt_save` | Save human-readable attempt markdown |
+| `state_read` | Read resume state |
+| `state_write` | Write resume state |
+| `program_read` | Read attack program docs; use sparingly |
+| `source_scan` | Read source audit JSON |
+| `github_issues` | Fetch and snapshot upstream issue leads |
 
-### Knowledge Layer
+### Knowledge Graph
+
 | Tool | Purpose |
 |------|---------|
-| `notes_history` | Read recent attempt records |
-| `attempt_save` | Save attempt to notes directory |
-| `state_read` | Read orchestrator state (iteration, scores, bandit) |
-| `state_write` | Save orchestrator state for resume |
-| `program_read` | Read full attack template documentation |
-| `source_scan` | Rust source audit results |
-| `github_issues` | Fetch + categorize pydantic/monty issues |
-| `findings_read` | Read cumulative findings log |
+| `kg_dashboard` | Bounded summary of vector status and recent attempts |
+| `kg_dead_vectors` | Bounded list of dead vectors |
+| `kg_recent` | Recent attempts; code excluded by default |
+| `kg_attempt_detail` | Bounded detail for one attempt by id |
+| `kg_query` | Bounded read-only SQL query |
+| `kg_discover` | Record a discovery |
+| `kg_bootstrap` | One-time legacy import; do not use in normal loops |
+
+## Long-Running Guidance
+
+- Start with `kg_dashboard(vector_limit=35, recent_limit=10)`.
+- Use `kg_attempt_detail(id)` only when a specific prior attempt matters.
+- Do not call `program_read`, `source_scan`, or broad `kg_query` every loop.
+- Keep vectors low-cardinality so dead-vector grouping remains useful.

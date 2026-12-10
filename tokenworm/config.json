@@ -30,10 +30,31 @@
             }
         }
     },
+    "agent": {
+        "max_context_tokens": 100000,
+        "enable_compaction": true,
+        "compaction_threshold": 0.65,
+        "compaction_keep_recent": 10,
+        "max_tool_response_chars": 12000,
+        "max_mcp_response_bytes": 262144,
+        "parallel_tools": false
+    },
     "hooks": {
-        "on_iteration_start": "echo '{\"event\":\"iter\",\"n\":$ITERATION}'",
-        "on_tool_call_complete": "echo '{\"event\":\"tool\",\"name\":\"$TOOL_NAME\",\"ms\":$DURATION_MS}'",
-        "on_session_end": "echo '{\"event\":\"session_end\"}'"
+        "on_iteration_start": {
+            "command": "cat >> /home/dipankar/Github/hackmonty/notes/hook_events.jsonl",
+            "blocking": false,
+            "timeout_ms": 1000
+        },
+        "on_tool_call_complete": {
+            "command": "cat >> /home/dipankar/Github/hackmonty/notes/hook_events.jsonl",
+            "blocking": false,
+            "timeout_ms": 1000
+        },
+        "on_session_end": {
+            "command": "cat >> /home/dipankar/Github/hackmonty/notes/hook_events.jsonl",
+            "blocking": false,
+            "timeout_ms": 1000
+        }
     },
     "sandbox": {
         "enabled": true,

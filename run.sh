@@ -12,7 +12,10 @@
 set -e
 ABS_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$ABS_DIR"
-export USER_SECRET="${USER_SECRET:-cipher-zenith-quantum-drift-hm2026}"
+if [ -z "${USER_SECRET:-}" ]; then
+    echo "ERROR: USER_SECRET must be set." >&2
+    exit 1
+fi
 
 TOKENWORM="${TOKENWORM_BIN:-/home/dipankar/Github/tokenworm/zig-out/bin/tokenworm}"
 
