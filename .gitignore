@@ -34,3 +34,5 @@ notes/hook_events.jsonl
 __pycache__/
 # Generated dataset export
 out/
+# Redacted chat extraction (published to HF dataset instead)
+archive/
