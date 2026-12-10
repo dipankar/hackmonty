@@ -17,8 +17,8 @@ An LLM-driven autonomous hacking loop targeting [Pydantic's $10,000 Hack Monty b
                                     │
                     ┌───────────────▼──────────────────────┐
                     │    hackmonty_mcp_server.py            │
-                    │    17 boundary tools                  │
-                    │    (run, evaluate, bandit, state)     │
+                    │    bounded MCP boundary tools         │
+                    │    (run, evaluate, KG, state)         │
                     └───────────────┬──────────────────────┘
                                     │
                     ┌───────────────▼──────────────────────┐
@@ -64,6 +64,7 @@ uv run python -B hackmonty_mcp_server.py --sse --port 8765
 - **43 unsafe blocks** audited, **9 GHSA advisories** reviewed, **6 CPython divergences** documented
 - **Full report**: [REPORT.md](REPORT.md) | **Bounty submission**: [SUBMISSION.md](SUBMISSION.md)
 - **MCP documentation**: [MCP.md](MCP.md)
+- **Public dataset**: [hackmonty-sandbox-attack-corpus](https://huggingface.co/datasets/dipankarsarkar/hackmonty-sandbox-attack-corpus) on Hugging Face — 297 structured KG attempts, 681 narrative attempts, 57 findings (with known false positives explicitly labeled)
 
 ## Files
 
@@ -71,7 +72,7 @@ uv run python -B hackmonty_mcp_server.py --sse --port 8765
 |------|---------|
 | `run.sh` | Production launcher (tokenworm Zig binary) |
 | `run.py` | Python SDK showcase (tokenworm Python SDK) |
-| `hackmonty_mcp_server.py` | MCP server — 17 boundary tools |
+| `hackmonty_mcp_server.py` | MCP server — bounded sandbox, KG, and state tools |
 | `orchestrator.py` | V3 async swarm (standalone, no MCP) |
 | `tokenworm/config.json` | Self-contained config (provider, MCP, skills, hooks, sandbox) |
 | `skills/` | 4 SKILL.md files (orchestrator, bandit-master, analyst, coder) |
@@ -85,6 +86,7 @@ uv run python -B hackmonty_mcp_server.py --sse --port 8765
 | `REPORT.md` | 12-section paper-level security assessment |
 | `SUBMISSION.md` | Bounty submission (unsafe provenance bug) |
 | `MCP.md` | MCP server documentation |
+| `build_dataset.py` | Export generated data to the Hugging Face dataset (JSONL + dataset card, redaction-scanned) |
 
 ## License
 

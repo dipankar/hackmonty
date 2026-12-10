@@ -30,4 +30,7 @@ notes/knowledge.md
 notes/state.json
 notes/source_scan.json
 notes/issues/
+notes/hook_events.jsonl
 __pycache__/
+# Generated dataset export
+out/
