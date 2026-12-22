@@ -1,5 +1,7 @@
 # Hack Monty — Autonomous Sandbox Security Assessment
 
+[![License](https://img.shields.io/github/license/dipankar/hackmonty)](LICENSE)
+
 An LLM-driven autonomous hacking loop targeting [Pydantic's $10,000 Hack Monty bounty](https://hackmonty.com). Built on the [autoresearch](https://github.com/karpathy/autoresearch) pattern, evolved through four versions to XBOW-style parallel swarms and finally to an MCP-agent architecture.
 
 📦 **Research data**: the full corpus of 1,036 annotated attack attempts is published on Hugging Face — [`dipankarsarkar/hackmonty-sandbox-attack-corpus`](https://huggingface.co/datasets/dipankarsarkar/hackmonty-sandbox-attack-corpus) ([dataset card](https://huggingface.co/datasets/dipankarsarkar/hackmonty-sandbox-attack-corpus/blob/main/README.md#hackmonty-sandbox-attack-corpus)).
