@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hack Monty MCP Server — boundary tools for tokenworm agent harness.
 
-Tools exposed via FastMCP @mcp.tool() decorators.
+Tools exposed via MCPServer @mcp.tool() decorators.
 Communication via stdio JSON-RPC.
 """
 
@@ -11,7 +11,7 @@ import json, os, sys, asyncio, sqlite3
 from pathlib import Path
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 PROJECT_DIR = Path(__file__).parent
 NOTES_DIR = PROJECT_DIR / "notes"
@@ -69,7 +69,7 @@ def _json_limited(payload: Any, max_chars: int = DEFAULT_TOOL_CHARS) -> str:
     }
     return json.dumps(clipped, indent=2)
 
-mcp = FastMCP("hackmonty-mcp")
+mcp = MCPServer("hackmonty-mcp")
 
 
 # ── Knowledge Graph SQLite Backend ──────────────────────────────
